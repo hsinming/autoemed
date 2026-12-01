@@ -11,7 +11,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/scripts/commit_gate.py\"",
+            "command": "uv",
+            "args": ["run", "--project", "${CLAUDE_PROJECT_DIR}", "python", "${CLAUDE_PROJECT_DIR}/scripts/commit_gate.py"],
             "timeout": 600
           }
         ]
