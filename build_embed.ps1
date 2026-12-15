@@ -87,7 +87,7 @@ Set-Content -Encoding ascii -Path "$Out\autoemed.bat" -Value @(
     "start `"`" `"%~dp0python\pythonw.exe`" `"%~dp0app\main.py`""   # GUI only; run the Smoke Test with uv
 )
 
-# 6. Check that every import works in the built folder (no GUI, no browser)
+# 6. Check that every import works in the built folder: opens a hidden Tk window (needs a desktop session), no browser
 Step "Import check"
 Get-ChildItem -Path $Out -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 $Tmp = Join-Path ([System.IO.Path]::GetTempPath()) "autoemed-embed-check"
