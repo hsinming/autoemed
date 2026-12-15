@@ -44,7 +44,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, StringVar, BooleanVar
 
 # --- Global Constants ---
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 EMEDICAL_URL = 'https://www.emedical.immi.gov.au/eMedUI/eMedical'
 
 # --- Logging Setup ---
