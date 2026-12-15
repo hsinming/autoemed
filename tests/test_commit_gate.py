@@ -79,5 +79,6 @@ def test_tree_mismatch_blocks(git_repo):
 def test_hook_is_registered_in_project_settings():
     settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
     [entry] = [e for e in settings["hooks"]["PreToolUse"] if "Bash" in e["matcher"].split("|")]
-    assert any("commit_gate.py" in h["command"] for h in entry["hooks"])
+    # exec form: the script path is in args, not in command
+    assert any("commit_gate.py" in " ".join([h["command"], *h.get("args", [])]) for h in entry["hooks"])
     assert settings["enabledPlugins"]  # existing plugins kept
