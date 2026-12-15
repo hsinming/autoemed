@@ -23,10 +23,12 @@
 @contact: hsinming.chen@gmail.com
 @software: Claude Code
 """
+import colorsys
 import json
 import logging
 import re
 import traceback
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +36,7 @@ from datetime import datetime
 from time import monotonic, sleep
 import threading
 from openpyxl import load_workbook
+from openpyxl.styles.colors import COLOR_INDEX
 from helium import start_chrome, click, wait_until, find_all, kill_browser, write, Text, TextField, Button, RadioButton, CheckBox, Alert
 from selenium.webdriver import ChromeOptions
 from selenium.common.exceptions import TimeoutException, WebDriverException
@@ -60,20 +63,59 @@ class ExcelProcessor:
     def __init__(self):
         pass
 
+    @staticmethod
+    def _theme_rgbs(wb):
+        """Theme colours in Excel index order (lt1, dk1, lt2, dk2, accent1..6, hlink, folHlink)."""
+        if not wb.loaded_theme:
+            return []
+        ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+        scheme = ET.fromstring(wb.loaded_theme).find(".//a:clrScheme", ns)
+        if scheme is None:
+            return []
+        rgbs = []
+        for slot in scheme:
+            srgb, sys_clr = slot.find("a:srgbClr", ns), slot.find("a:sysClr", ns)
+            rgbs.append(srgb.get("val") if srgb is not None else sys_clr.get("lastClr") if sys_clr is not None else None)
+        # 檔案順序是 dk1, lt1, dk2, lt2；Excel 的 theme index 是 lt1, dk1, lt2, dk2
+        rgbs[0:4] = [rgbs[i] if i < len(rgbs) else None for i in (1, 0, 3, 2)]
+        return rgbs
+
+    @staticmethod
+    def _resolve_rgb(color, theme_rgbs):
+        """Return the colour as 'RRGGBB' as Excel shows it, or None when it cannot be resolved."""
+        if color.type == "rgb":
+            rgb = color.rgb if isinstance(color.rgb, str) else None
+        elif color.type == "theme":
+            rgb = theme_rgbs[color.theme] if color.theme < len(theme_rgbs) else None
+        elif color.type == "indexed":
+            rgb = COLOR_INDEX[color.indexed] if color.indexed < len(COLOR_INDEX) else None
+        else:
+            return None
+        if not rgb or len(rgb) not in (6, 8):
+            return None
+        rgb = rgb[-6:].upper()  # Excel 忽略 alpha
+        if color.tint:
+            # Excel 的 tint 調整 HLS 的亮度
+            h, lum, s = colorsys.rgb_to_hls(*(int(rgb[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+            lum = lum * (1 + color.tint) if color.tint < 0 else lum * (1 - color.tint) + color.tint
+            rgb = "".join(f"{round(v * 255):02X}" for v in colorsys.hls_to_rgb(h, lum, s))
+        return rgb
+
     def extract_emedical_no(self, file_path):
+        # Flagged Case：非黑字或有底色要人工處理；無法判斷的格式一律當成 Flagged Case (fail-safe)
         def is_black_font(cell):
-            return (
-                cell.font is None or
-                cell.font.color is None or
-                cell.font.color.rgb in ["FF000000", None]
-            )
+            color = cell.font.color if cell.font else None
+            if color is None or color.type == "auto":
+                return True
+            return self._resolve_rgb(color, theme_rgbs) == "000000"
 
         def is_no_fill(cell):
-            return (
-                cell.fill is None or
-                cell.fill.fgColor is None or
-                cell.fill.fgColor.rgb in ["00000000", "FFFFFFFF", None]
-            )
+            fill_type = getattr(cell.fill, "fill_type", "gradient")
+            if fill_type is None:
+                return True
+            if fill_type != "solid" or cell.fill.fgColor is None:
+                return False
+            return self._resolve_rgb(cell.fill.fgColor, theme_rgbs) == "FFFFFF"
 
         if not Path(file_path).exists():
             logging.error(f"Excel file not found: {file_path}")
@@ -84,6 +126,8 @@ class ExcelProcessor:
         except Exception as e:
             logging.error(f"Error reading Excel: {e}")
             return []
+
+        theme_rgbs = self._theme_rgbs(wb)
 
         all_emedical_nos = []
         for sheet_name in wb.sheetnames:

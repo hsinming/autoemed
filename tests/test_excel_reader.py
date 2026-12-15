@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import pytest
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
@@ -8,7 +7,7 @@ from openpyxl.styles import Font, PatternFill
 def _build_xlsx(path, rows, header_col=1):
     """rows: list of (value, style); style is None, "fill", "red_font" or "theme_font".
 
-    Plain cells get an explicit black RGB font: the reader rejects the theme default (see xfail below).
+    Plain cells get an explicit black RGB font; "theme_font" keeps the Excel default (theme 1, Text 1).
     """
     wb = Workbook()
     ws = wb.active
@@ -50,7 +49,6 @@ def test_column_is_found_by_header_not_position(main_module, tmp_path):
     assert main_module.ExcelProcessor().extract_emedical_no(xlsx) == ["CEAC 1"]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: theme font colour (Excel default, theme=1 Text 1) is treated as non-black")
 def test_default_theme_font_counts_as_black(main_module, tmp_path):
     xlsx = _build_xlsx(tmp_path / "cases.xlsx", [("HAP 1", "theme_font")])
 

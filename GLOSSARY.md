@@ -6,7 +6,11 @@ autoemed batch-enters normal Chest X-Ray results into the eMedical portal. This 
 
 **eMed No.**:
 The case identifier that the eMedical portal assigns to one health case, in the form `<letter prefix> <digits>` (e.g. `HAP 47994319`).
-_Avoid_: case ID, emed number, HAP number
+_Avoid_: case ID, emed number, HAP number, 病歷號
+
+**Flagged Case**:
+An eMed No. that the clinic clerk marks with a font colour that is not black, or with a cell fill. The case has an abnormal finding, so a human must process it, never autoemed. When the marking is unclear, the case counts as flagged.
+_Avoid_: highlighted row, colored row
 
 **Country**:
 The destination country of a case, derived from the eMed No. prefix. It decides which form flow the portal shows.
