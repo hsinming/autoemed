@@ -102,6 +102,10 @@ class ExcelProcessor:
         return rgb
 
     def extract_emedical_no(self, file_path):
+        return self.read_cases(file_path)[0]
+
+    def read_cases(self, file_path):
+        """Return (readable eMed Nos., Flagged Cases), both in sheet order."""
         # Flagged Case：非黑字或有底色要人工處理；無法判斷的格式一律當成 Flagged Case (fail-safe)
         def is_black_font(cell):
             color = cell.font.color if cell.font else None
@@ -119,17 +123,18 @@ class ExcelProcessor:
 
         if not Path(file_path).exists():
             logging.error(f"Excel file not found: {file_path}")
-            return []
+            return [], []
 
         try:
             wb = load_workbook(file_path, data_only=True)
         except Exception as e:
             logging.error(f"Error reading Excel: {e}")
-            return []
+            return [], []
 
         theme_rgbs = self._theme_rgbs(wb)
 
         all_emedical_nos = []
+        flagged = []
         for sheet_name in wb.sheetnames:
             ws = wb[sheet_name]
             found_header = False
@@ -140,8 +145,13 @@ class ExcelProcessor:
                         col_idx = cell.column
                         for r in range(cell.row + 1, ws.max_row + 1):
                             target_cell = ws.cell(row=r, column=col_idx)
-                            if target_cell.value and is_black_font(target_cell) and is_no_fill(target_cell):
-                                all_emedical_nos.append(str(target_cell.value))
+                            if not target_cell.value:
+                                continue
+                            value = str(target_cell.value)
+                            if is_black_font(target_cell) and is_no_fill(target_cell):
+                                all_emedical_nos.append(value)
+                            elif any(ch.isdigit() for ch in value):  # 事務員的說明列沒有數字，不算病例
+                                flagged.append(value)
 
             if not found_header:
                 logging.warning(f"'eMedical No.' field not found in sheet {sheet_name}")
@@ -151,7 +161,7 @@ class ExcelProcessor:
         if len(all_emedical_nos) == 0:
             logging.warning("No valid eMedical No. read.")
 
-        return all_emedical_nos
+        return all_emedical_nos, flagged
 
 @dataclass
 class CxrResult:
@@ -361,9 +371,10 @@ class EmedicalWorkflowManager:
         self.update_failure_listbox_callback = None
         self.update_counts_callback = None
         self.clear_listboxes_callback = None
+        self.update_flagged_listbox_callback = None
         self._run_log = None
 
-    def set_gui_callbacks(self, update_status, update_emed_no_listbox, update_success_listbox, update_failure_listbox, update_counts, clear_listboxes):
+    def set_gui_callbacks(self, update_status, update_emed_no_listbox, update_success_listbox, update_failure_listbox, update_counts, clear_listboxes, update_flagged_listbox=None):
         """Set the callback functions for GUI updates."""
         self.update_status_callback = update_status
         self.update_emed_no_listbox_callback = update_emed_no_listbox
@@ -371,6 +382,7 @@ class EmedicalWorkflowManager:
         self.update_failure_listbox_callback = update_failure_listbox
         self.update_counts_callback = update_counts
         self.clear_listboxes_callback = clear_listboxes
+        self.update_flagged_listbox_callback = update_flagged_listbox
 
     def start_workflow(self, excel_path, close_browser):
         """Start the eMedical automation workflow."""
@@ -400,7 +412,15 @@ class EmedicalWorkflowManager:
             write_run_end()
             return
 
-        emedical_numbers = self.excel_processor.extract_emedical_no(Path(excel_path))
+        # 只清一次：之後再清會把 Flagged 清單清掉
+        if self.clear_listboxes_callback:
+            self.clear_listboxes_callback()
+        if self.update_flagged_listbox_callback:
+            emedical_numbers, flagged = self.excel_processor.read_cases(Path(excel_path))
+            # Flagged Case 在登入前顯示，讓使用者先看到要人工處理的病例
+            self.update_flagged_listbox_callback(flagged)
+        else:  # 沒有 Flagged 清單的呼叫者 (舊的 callback 組合)
+            emedical_numbers = self.excel_processor.extract_emedical_no(Path(excel_path))
         if not emedical_numbers:
             self.update_status_callback("No eMedical No. read.")
             write_run_start(0)
@@ -408,9 +428,7 @@ class EmedicalWorkflowManager:
             return
         self.update_status_callback(f"Read {len(emedical_numbers)} eMedical No.")
 
-        # Clear and populate the eMedical No. listbox
-        if self.clear_listboxes_callback:
-            self.clear_listboxes_callback()
+        # Populate the eMedical No. listbox
         for emed_no in emedical_numbers:
             if self.update_emed_no_listbox_callback:
                 self.update_emed_no_listbox_callback(emed_no)
@@ -531,8 +549,10 @@ class EmedicalGUI:
         self.emed_no_listbox = None
         self.success_listbox = None
         self.failure_listbox = None
+        self.flagged_listbox = None
         self.success_label = None
         self.failure_label = None
+        self.flagged_label = None
 
         # Pass GUI update methods as callbacks to the workflow manager
         self.workflow_manager.set_gui_callbacks(
@@ -541,14 +561,15 @@ class EmedicalGUI:
             update_success_listbox=self.update_success_listbox,
             update_failure_listbox=self.update_failure_listbox,
             update_counts=self.update_counts,
-            clear_listboxes=self.clear_listboxes
+            clear_listboxes=self.clear_listboxes,
+            update_flagged_listbox=self.update_flagged_listbox,
         )
 
     def setup_ui(self):
         """Build the entire GUI interface."""
         self.master.title(f"eMedical Automation v{VERSION} By HsinMing Chen")
-        self.master.geometry("500x700")
-        self.master.minsize(500, 700)
+        self.master.geometry("500x820")
+        self.master.minsize(500, 820)
         self.master.resizable(True, True)
 
         style = ttk.Style()
@@ -604,8 +625,13 @@ class EmedicalGUI:
         self.failure_label.grid(row=2, column=0, sticky="w")
         self.failure_listbox = tk.Listbox(result_frame, height=5)
         self.failure_listbox.grid(row=3, column=0, sticky="nsew", padx=5, pady=2)
+        self.flagged_label = ttk.Label(result_frame, text="Flagged (manual) 要人工處理的 eMedical No. (數量: 0)")
+        self.flagged_label.grid(row=4, column=0, sticky="w")
+        self.flagged_listbox = tk.Listbox(result_frame, height=5)
+        self.flagged_listbox.grid(row=5, column=0, sticky="nsew", padx=5, pady=2)
         result_frame.rowconfigure(1, weight=1)
         result_frame.rowconfigure(3, weight=1)
+        result_frame.rowconfigure(5, weight=1)
         result_frame.columnconfigure(0, weight=1)
 
         # Button Frame
@@ -666,18 +692,26 @@ class EmedicalGUI:
         """Add an item to the failure listbox."""
         self.failure_listbox.insert(tk.END, emed_no)
 
+    def update_flagged_listbox(self, cases):
+        """Show the Flagged Cases, which a human must process."""
+        for emed_no in cases:
+            self.flagged_listbox.insert(tk.END, emed_no)
+        self.update_counts()
+
     def update_counts(self):
         """Update the success/failure count labels."""
         success_count = self.success_listbox.size()
         failure_count = self.failure_listbox.size()
         self.success_label.config(text=f"成功的 eMedical No. (數量: {success_count})")
         self.failure_label.config(text=f"失敗的 eMedical No. (數量: {failure_count})")
+        self.flagged_label.config(text=f"Flagged (manual) 要人工處理的 eMedical No. (數量: {self.flagged_listbox.size()})")
 
     def clear_listboxes(self):
         """Clear all listboxes."""
         self.emed_no_listbox.delete(0, tk.END)
         self.success_listbox.delete(0, tk.END)
         self.failure_listbox.delete(0, tk.END)
+        self.flagged_listbox.delete(0, tk.END)
 
 # --- Main Execution ---
 if __name__ == "__main__":
