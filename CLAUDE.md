@@ -34,6 +34,8 @@ Use the PowerShell script (Windows target; dev environment is macOS):
 ```
 
 All Nuitka flags (`--standalone`, `--mingw64`, icon, output dir, plugins) are embedded as `nuitka-project:` comments at the top of `main.py` and are read automatically by Nuitka. Do not duplicate them in `build_app.ps1`.
+
+`.\build_embed.ps1` makes a portable folder and zip in `dist\` on the Windows embeddable Python instead (no compiler). It copies Tkinter from a full Python of the same minor version (`-TkPython`, default `uv python find`), installs the locked runtime packages without `nuitka`, and runs an import check.
 ## Architecture
 
 Everything lives in a single file: `main.py`. Four classes wire together sequentially:
