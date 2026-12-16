@@ -1,0 +1,48 @@
+# CI Check: the Tester (scripts/quality_gate.py) on Windows, the only proof that code passes (ADR-0001).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-gate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # test protection diffs tests/ against the pull request's base commit
+
+      - id: py
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"  # the Python that the Release ships
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Quality Gates
+        shell: pwsh
+        env:
+          UV_PYTHON: ${{ steps.py.outputs.python-path }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          uv sync --locked
+          if ($env:BASE) { uv run python scripts/quality_gate.py --base $env:BASE }
+          else { uv run python scripts/quality_gate.py }
+          exit $LASTEXITCODE
+
+      - name: Upload Test Report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-report
+          path: .loop/test-report.json
