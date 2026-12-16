@@ -26,9 +26,12 @@
 import colorsys
 import json
 import logging
+import os
 import re
+import subprocess
 import traceback
 import xml.etree.ElementTree as ET
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,13 +42,14 @@ from openpyxl import load_workbook
 from openpyxl.styles.colors import COLOR_INDEX
 from helium import start_chrome, click, wait_until, find_all, kill_browser, write, Text, TextField, Button, RadioButton, CheckBox, Alert
 from selenium.webdriver import ChromeOptions
-from selenium.common.exceptions import TimeoutException, WebDriverException
+from selenium.common.exceptions import SessionNotCreatedException, TimeoutException, WebDriverException
 import tkinter as tk
 from tkinter import ttk, filedialog, StringVar, BooleanVar
 
 # --- Global Constants ---
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 EMEDICAL_URL = 'https://www.emedical.immi.gov.au/eMedUI/eMedical'
+CFT_BUILDS_URL = 'https://googlechromelabs.github.io/chrome-for-testing/latest-patch-versions-per-build-with-downloads.json'
 
 # --- Logging Setup ---
 log_file = Path("log.txt")
@@ -174,6 +178,32 @@ class CxrResult:
     traceback: str | None = None
 
 
+def curl_download(url, dest):
+    # curl.exe 用 Windows 的 Schannel：醫院網路會重設 Python 與 Selenium Manager 的 TLS 連線
+    subprocess.run(["curl.exe", "-sSfL", "--max-time", "120", "-o", str(dest), url], check=True,
+                   capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def fetch_chromedriver(chrome_version, driver_dir, download=curl_download):
+    """Return drivers/<build>/chromedriver.exe for this Chrome build; download it from Chrome for Testing if missing."""
+    build = chrome_version.rsplit(".", 1)[0]  # 157.0.8103.79 → 157.0.8103: a driver fits every patch of its build
+    target = Path(driver_dir) / build / "chromedriver.exe"
+    if target.exists():
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    listing, archive = target.parent / "builds.json", target.parent / "chromedriver.zip"
+    download(CFT_BUILDS_URL, listing)
+    downloads = json.loads(listing.read_text(encoding="utf-8"))["builds"][build]["downloads"]["chromedriver"]
+    download(next(d["url"] for d in downloads if d["platform"] == "win64"), archive)
+    with zipfile.ZipFile(archive) as z:
+        part = target.with_suffix(".part")
+        part.write_bytes(z.read("chromedriver-win64/chromedriver.exe"))
+    part.replace(target)  # 寫完才改名，中斷的下載不會留下壞掉的 chromedriver.exe
+    listing.unlink()
+    archive.unlink()
+    return target
+
+
 class EmedicalWebAutomator:
     def __init__(self, base_url):
         self.base_url = base_url
@@ -192,7 +222,17 @@ class EmedicalWebAutomator:
     def login(self):
         try:
             logging.info("Starting browser, waiting for manual login")
-            start_chrome(self.base_url, options=self.options)
+            try:
+                start_chrome(self.base_url, options=self.options)
+            except SessionNotCreatedException as e:
+                # Selenium Manager 下載不到相符的 ChromeDriver 時用了舊的快取版本：自己下載相符的版本再試一次
+                match = re.search(r"Current browser version is (\d+(?:\.\d+){3})", e.msg or "")
+                if not match:
+                    raise
+                driver = fetch_chromedriver(match[1], log_file.parent / "drivers")
+                logging.info(f"Using {driver} for Chrome {match[1]}")
+                os.environ["SE_CHROMEDRIVER"] = str(driver.resolve())  # Selenium 讀這個變數，略過 Selenium Manager
+                start_chrome(self.base_url, options=self.options)
             wait_until(Text('Case search').exists, timeout_secs=300)
             logging.info("Login successful!")
             return True
@@ -201,6 +241,9 @@ class EmedicalWebAutomator:
             return False
         except WebDriverException as e:
             logging.error(f"Browser error: {e}")
+            return False
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, StopIteration, zipfile.BadZipFile) as e:
+            logging.error(f"ChromeDriver download failed: {type(e).__name__}: {e}")
             return False
 
     def automate_cxr_exam(self, emed_no: str, country: str) -> bool:
@@ -461,7 +504,7 @@ class EmedicalWorkflowManager:
 
         self.update_status_callback("請在瀏覽器中完成登入與認證，等待進入 Case search 頁面…")
         if not self.web_automator.login():
-            self.update_status_callback("Login failed or timed out")
+            self.update_status_callback("Login failed or timed out (see log.txt)")
             write_run_end(login_failed=True)
             return
 

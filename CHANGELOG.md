@@ -2,6 +2,13 @@
 
 Each section lists only the changes that a user can see. The Release workflow uses the section of a version as its release notes.
 
+## 1.8.1
+
+### Fixed
+
+- Start did not open Chrome when the network blocked the automatic ChromeDriver download: an old driver did not fit the current Chrome. The app now downloads the matching ChromeDriver itself into a `drivers` folder next to `log.txt`, and uses it from then on.
+- When the login fails, the status line now tells you to read `log.txt`.
+
 ## 1.8.0
 
 ### Added
