@@ -31,7 +31,7 @@ A deterministic script, not an agent, that runs the Quality Gates and writes the
 _Avoid_: test agent, QA agent
 
 **Quality Gate**:
-One pass/fail check that the Tester runs before a commit: syntax, lint, tests, or test protection. The commit gate also checks the review verdict.
+One pass/fail check that the Tester runs before a commit, on each pull request and before a Release: syntax, lint, tests, or test protection. The commit gate also checks the review verdict.
 _Avoid_: check, CI step
 
 **Test Report**:
@@ -53,3 +53,7 @@ _Avoid_: ticket, task
 **Run Log**:
 The structured record that the released app writes for each batch run, with no personal patient data.
 _Avoid_: debug log, telemetry
+
+**Release**:
+A GitHub Release built from a `v<version>` tag, with one portable zip of the app. It starts as a draft, and the maintainer publishes it after a try on a clinic PC.
+_Avoid_: build, deploy, version

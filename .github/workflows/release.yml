@@ -1,0 +1,57 @@
+# Release: on a v<VERSION> tag, run the Quality Gates, build the embed zip (ADR-0003) and create a draft GitHub Release.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag matches VERSION
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path main.py -Pattern '^VERSION = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME differs from main.py VERSION $version" }
+          "VERSION=$version" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $m = [regex]::Match((Get-Content -Raw CHANGELOG.md), "(?ms)^## $([regex]::Escape($env:VERSION))\b[^\n]*\n(.*?)(?=^## |\z)")
+          if (-not $m.Success -or -not $m.Groups[1].Value.Trim()) { throw "CHANGELOG.md has no section for $env:VERSION" }
+          $m.Groups[1].Value.Trim() | Out-File -Encoding utf8 notes.md
+
+      - id: py
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"  # build_embed.ps1 takes Tkinter from this full install
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Quality Gates
+        shell: pwsh
+        env:
+          UV_PYTHON: ${{ steps.py.outputs.python-path }}
+        run: |
+          uv sync --locked
+          uv run python scripts/quality_gate.py
+          exit $LASTEXITCODE
+
+      - name: Build embed zip
+        shell: pwsh
+        run: ./build_embed.ps1 -TkPython "${{ steps.py.outputs.python-path }}"
+
+      - name: Draft Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME "dist/autoemed-$env:VERSION-embed.zip" --draft --verify-tag --title $env:GITHUB_REF_NAME --notes-file notes.md
+          exit $LASTEXITCODE
