@@ -185,3 +185,6 @@ cython_debug/
 
 # Run Logs (one JSON Lines file per batch run)
 run_logs/
+
+# ChromeDriver that the app downloads when Selenium Manager cannot
+drivers/
