@@ -373,6 +373,7 @@ class EmedicalWorkflowManager:
         self.clear_listboxes_callback = None
         self.update_flagged_listbox_callback = None
         self._run_log = None
+        self._running = False
 
     def set_gui_callbacks(self, update_status, update_emed_no_listbox, update_success_listbox, update_failure_listbox, update_counts, clear_listboxes, update_flagged_listbox=None):
         """Set the callback functions for GUI updates."""
@@ -384,8 +385,31 @@ class EmedicalWorkflowManager:
         self.clear_listboxes_callback = clear_listboxes
         self.update_flagged_listbox_callback = update_flagged_listbox
 
+    def preview_cases(self, excel_path):
+        """Show the readable eMed Nos. and Flagged Cases of a file without opening the browser."""
+        if self._running:  # 批次執行中：不動清單，保留該批次的標示與結果
+            self.update_status_callback("Running: list not refreshed")
+            return
+        emedical_numbers, flagged = self.excel_processor.read_cases(Path(excel_path))
+        self.clear_listboxes_callback()
+        self.update_flagged_listbox_callback(flagged)
+        for emed_no in emedical_numbers:
+            self.update_emed_no_listbox_callback(emed_no)
+        self.update_counts_callback()
+        if emedical_numbers:
+            self.update_status_callback(f"Read {len(emedical_numbers)} eMedical No., {len(flagged)} flagged")
+        else:
+            self.update_status_callback("No eMedical No. read.")
+
     def start_workflow(self, excel_path, close_browser):
         """Start the eMedical automation workflow."""
+        self._running = True
+        try:
+            self._run_workflow(excel_path, close_browser)
+        finally:
+            self._running = False
+
+    def _run_workflow(self, excel_path, close_browser):
         if not self.update_status_callback:
             logging.error("GUI update callbacks are not set.")
             return
@@ -645,7 +669,10 @@ class EmedicalGUI:
     def _select_file(self):
         """Open a file dialog to select an Excel file."""
         file_path = filedialog.askopenfilename(filetypes=[("Excel files", "*.xlsx")])
+        if not file_path:  # 取消：保留原本的路徑與清單
+            return
         self.excel_path_var.set(file_path)
+        self.workflow_manager.preview_cases(file_path)
 
     def _start_automation_thread(self):
         """Start the automation workflow in a separate thread."""
