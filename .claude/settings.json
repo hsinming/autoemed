@@ -1,9 +1,4 @@
 {
-  "enabledPlugins": {
-    "mattpocock-skills@claude-plugins-official": true,
-    "ponytail@ponytail": true,
-    "asd-ste100@asd-ste100": true
-  },
   "hooks": {
     "PreToolUse": [
       {
@@ -12,11 +7,21 @@
           {
             "type": "command",
             "command": "uv",
-            "args": ["run", "--project", "${CLAUDE_PROJECT_DIR}", "python", "${CLAUDE_PROJECT_DIR}/scripts/commit_gate.py"],
+            "args": [
+              "run",
+              "--project",
+              "${CLAUDE_PROJECT_DIR}",
+              "python",
+              "${CLAUDE_PROJECT_DIR}/scripts/commit_gate.py"
+            ],
             "timeout": 600
           }
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "mattpocock-skills@claude-plugins-official": true,
+    "chrome-devtools-mcp@claude-plugins-official": true
   }
 }
